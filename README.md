@@ -2,7 +2,7 @@
 
 A small Windows awake controller with a pixel cow, tactile keys and a little too much personality.
 
-Keep working with the lid closed while your laptop has AC power and Wi-Fi. Unplug it or lose Wi-Fi and LV-01 releases its overrides so Windows behaves normally. It never requests sleep, hibernation or shutdown, and never changes battery settings.
+Keep working with the lid closed while your laptop has AC power and Wi-Fi. Unplug it or lose Wi-Fi and LV-01 releases its overrides so Windows behaves normally. It asks Windows to sleep in two cases: at 2 AM if Stay Awake is still on, which you can turn off, and when a battery timer you set runs out. It never hibernates, shuts down or changes battery settings.
 
 <p align="center">
   <img src="assets/light.png" width="340" alt="LV-01 in light mode, showing the pixel cow" />
@@ -13,7 +13,7 @@ Keep working with the lid closed while your laptop has AC power and Wi-Fi. Unplu
 
 **[Download LV-01 for Windows](https://github.com/tcf-jw/LV-01/releases)** · [MIT license](LICENSE)
 
-1. Download `LV-01-v0.5.0-windows-x64.zip` from Releases and extract it.
+1. Download `LV-01-v0.6.0-windows-x64.zip` from Releases and extract it.
 2. Open `LV-01.exe`. There is no installer or sign-in.
 3. Connect AC power and Wi-Fi. Wait for **AWAKE** before closing the lid.
 
@@ -26,15 +26,26 @@ Requires Windows 11 x64 with Windows PowerShell 5.1 and .NET Framework 4.8 or la
 | Control | What it does |
 | --- | --- |
 | **▶ / ■** | Start Stay Awake / turn it off and pause automatic starts. |
+| **☾ TIMER** | On battery, stay awake for 1, 2, 3, 4, 6 or 8 hours, then sleep. Each press moves to the next choice, then off. **■** cancels it. |
 | **⏮ / ⏯ / ⏭ MEDIA** | Previous, play/pause and next for the player Windows selects. |
 | **VOL** | Windows main output volume. Drag, scroll or use arrow keys; mute stays unchanged. |
 | **A / B / C** or **SCENE** | Choose the pixel cow, orbiting moons or synthetic waveforms. |
 | **✳ FX / Ⅱ FREEZE** | Play a scene effect / pause only the artwork. Power monitoring continues. |
 | **DISPLAY / TEMPO** | Adjust the device display brightness / animation speed. Drag, scroll or use arrow keys. Double-click resets. |
 | **Wrench** | Open FIX: restart a stuck Search, Start menu or taskbar, or end or restart one of your apps. See which scripts are running and what started them. |
-| **☰ / ⓘ** | Choose light/dark, five accents and motion settings / open the quick guide. |
+| **☰ / ⓘ** | Choose light/dark, five accents, motion and the 2 AM sleep / open the quick guide. |
 
 Hover a control to see its meaning on the display. Keyboard focus works too. The clock and power/Wi-Fi/battery indicators reflect the laptop; the artwork is decorative. The miniature device icon comes in seven Windows sizes.
+
+## Sleep timers
+
+**2 AM sleep, on the charger.** If Stay Awake is still on at 2 AM, LV-01 turns it off and restores your lid setting. With the lid closed, it then puts the laptop to sleep, once there has been no keyboard or mouse input for 10 minutes. With the lid open, it leaves sleep to your Windows settings so it does not interrupt you.
+
+Stay Awake does not start by itself again until 6 AM. Press **▶** during the night to keep it on until you stop it or the next 2 AM comes around. For a job that has to run overnight, open **☰** and clear **Sleep at 2 AM if Stay Awake is still on**. Scripts, downloads and remote sessions stop while the laptop sleeps.
+
+**TIMER, on battery.** Press TIMER until the key shows the hours you want. The display shows when the laptop will sleep. The screen stays on until then, because Windows drops other stay-awake requests on battery, so expect faster battery drain. Closing the lid still follows your Windows battery setting. Connecting the charger or closing LV-01 ends the timer without sleeping.
+
+LV-01 has to be open for either one to work. Another app that is keeping Windows awake can delay sleep.
 
 ## Music and video
 
@@ -77,6 +88,9 @@ When a script runs other scripts, they share one row that names the current step
 | Awake, lid open | Charger unplugged | Releases Stay Awake, normally within one second. Windows handles battery use. |
 | Awake | Wi-Fi disconnected | Releases Stay Awake, normally within five seconds. |
 | Stopped by a connection loss | Power and Wi-Fi return | Restarts after two successful checks. |
+| Awake at 2 AM, lid closed | No input for 10 minutes | Restores settings, then sleeps. |
+| Awake at 2 AM, lid open | Straight away | Restores settings. Windows decides when to sleep. |
+| Battery timer running | Time is up | Sleeps. |
 | Any active state | **■** or close | Restores settings. **■** pauses auto until **▶** or a fresh launch. |
 
 Only the AC lid-close action is temporarily changed to **Do nothing**, together with a Windows idle-sleep prevention request. The previous AC setting is saved before changes and restored afterward. Battery lid actions and timers are never changed. Wi-Fi detection checks a connected interface with an IP address; it does not prove internet or VPN access.
@@ -107,7 +121,7 @@ The executable hosts the existing PowerShell/WPF interface in a Windows GUI proc
 powershell.exe -NoProfile -STA -File .\src\lid-vibe-ui.ps1 -StartPaused
 ```
 
-Run the safe logic suites with `tests/test-lid-vibe.ps1`, `tests/test-lid-vibe-auto.ps1`, `tests/test-lid-vibe-design.ps1`, `tests/test-media.ps1`, `tests/test-volume.ps1` and `tests/test-fix.ps1`. They cover 96 transition, automation, preference, media/volume and FIX checks. The EXE suite adds eight packaging checks plus WPF interaction/render checks. Tests never intentionally suspend the host, change its real power or volume settings, send media keys to running players, or end any process except throwaway copies the FIX test starts itself. GitHub Actions builds and tests on Windows.
+Run the safe logic suites with `tests/test-lid-vibe.ps1`, `tests/test-lid-vibe-auto.ps1`, `tests/test-lid-vibe-design.ps1`, `tests/test-media.ps1`, `tests/test-volume.ps1`, `tests/test-fix.ps1` and `tests/test-sleep.ps1`. They cover 119 transition, automation, preference, media/volume, FIX and sleep checks. The EXE suite adds eight packaging checks plus WPF interaction/render checks. Tests never intentionally suspend the host, change its real power or volume settings, send media keys to running players, or end any process except throwaway copies the FIX test starts itself. GitHub Actions builds and tests on Windows.
 
 For screenshots without touching power settings:
 

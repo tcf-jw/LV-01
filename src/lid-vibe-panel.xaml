@@ -130,7 +130,7 @@
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
        <Button x:Name="FixButton" Style="{StaticResource WindowKey}" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Fix stuck Windows parts and apps" ToolTip="Restart stuck Search, Start or taskbar; end or restart an app"><Path Data="M 1,9 L 4.5,5.5 M 4.2,5.8 A 3.2,3.2 0 0 1 7.9,1.2 L 6.3,2.8 L 7.2,3.7 L 8.8,2.1 A 3.2,3.2 0 0 1 4.2,5.8 Z" Stroke="{DynamicResource MutedInk}" StrokeThickness="1.2" StrokeLineJoin="Round"/></Button>
-       <Button x:Name="SettingsButton" Style="{StaticResource WindowKey}" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Appearance settings" ToolTip="Casing, accent and motion"><Path Data="M 0,0 L 9,0 M 0,3.5 L 9,3.5 M 0,7 L 9,7" Stroke="{DynamicResource MutedInk}" StrokeThickness="1.2"/></Button>
+       <Button x:Name="SettingsButton" Style="{StaticResource WindowKey}" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Settings" ToolTip="Casing, accent, motion and 2 AM sleep"><Path Data="M 0,0 L 9,0 M 0,3.5 L 9,3.5 M 0,7 L 9,7" Stroke="{DynamicResource MutedInk}" StrokeThickness="1.2"/></Button>
        <Button x:Name="MinimizeButton" Style="{StaticResource WindowKey}" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Minimize" ToolTip="Minimize; Stay Awake keeps running"><Path Data="M 0,4 L 9,4" Stroke="{DynamicResource MutedInk}" StrokeThickness="1.2"/></Button>
        <Button x:Name="CloseButton" Style="{StaticResource WindowKey}" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close" ToolTip="Close and restore Windows settings"><Path Data="M 0,0 L 7,7 M 7,0 L 0,7" Stroke="{DynamicResource MutedInk}" StrokeThickness="1.2"/></Button>
       </StackPanel>
@@ -197,8 +197,11 @@
        <Button x:Name="OnButton" Style="{StaticResource Key}" Height="76" Background="{DynamicResource OrangeKey}" BorderBrush="{DynamicResource AccentEdge}" AutomationProperties.Name="Stay Awake" AutomationProperties.HelpText="Resume automatic Stay Awake on AC power with Wi-Fi."><Path Data="M 0,0 L 20,12 0,24 Z" Fill="#FFF3DC"/></Button>
       </Border>
       <TextBlock Text="稼働" Foreground="{DynamicResource AccentInk}" FontFamily="Yu Gothic UI" FontSize="8" Canvas.Left="85" Canvas.Top="115"/>
-      <Border x:Name="OffHoverSurface" Background="Transparent" Canvas.Left="163" Canvas.Top="54" Width="59" Height="55">
-       <Button x:Name="OffButton" Style="{StaticResource Pad}" Height="55" Background="{DynamicResource IvoryKey}" Foreground="{DynamicResource LightKeyInk}" BorderBrush="{DynamicResource ShellEdge}" AutomationProperties.Name="Turn Off" AutomationProperties.HelpText="Pause automation and restore Windows settings. Does not shut down."><Rectangle Width="14" Height="14" Fill="{DynamicResource LightKeyInk}"/></Button>
+      <Border x:Name="TimerHoverSurface" Background="Transparent" Canvas.Left="163" Canvas.Top="33" Width="59" Height="34">
+       <Button x:Name="TimerButton" Style="{StaticResource Pad}" Height="34" Background="{DynamicResource IvoryKey}" BorderBrush="{DynamicResource ShellEdge}" AutomationProperties.Name="Sleep timer" AutomationProperties.HelpText="On battery, stay awake for the chosen hours, then sleep. Each press adds time, then turns it off."><StackPanel Orientation="Horizontal"><Path Data="M 5,0 A 4.6,4.6 0 1 0 9,6.4 A 4,4 0 0 1 5,0 Z" Fill="{DynamicResource LightKeyInk}" VerticalAlignment="Center" Margin="0,0,5,0"/><TextBlock x:Name="TimerLabel" Text="TIMER" FontFamily="Consolas" FontSize="9" Foreground="{DynamicResource LightKeyInk}" VerticalAlignment="Center"/></StackPanel></Button>
+      </Border>
+      <Border x:Name="OffHoverSurface" Background="Transparent" Canvas.Left="163" Canvas.Top="71" Width="59" Height="38">
+       <Button x:Name="OffButton" Style="{StaticResource Pad}" Height="38" Background="{DynamicResource IvoryKey}" Foreground="{DynamicResource LightKeyInk}" BorderBrush="{DynamicResource ShellEdge}" AutomationProperties.Name="Turn Off" AutomationProperties.HelpText="Pause automation and restore Windows settings. Does not shut down."><Rectangle Width="11" Height="11" Fill="{DynamicResource LightKeyInk}"/></Button>
       </Border>
       <TextBlock Text="停止" Style="{StaticResource Print}" Canvas.Left="165" Canvas.Top="115"/>
       <TextBlock Text="SCENE" Style="{StaticResource Print}" Canvas.Left="248" Canvas.Top="11"/>
@@ -230,6 +233,7 @@
     <Grid Margin="0,0,0,9"><TextBlock Text="QUICK GUIDE" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource AccentInk}"/><TextBlock Text="使い方" FontFamily="Yu Gothic UI" FontSize="10" Foreground="{DynamicResource MutedInk}" HorizontalAlignment="Right"/></Grid>
     <TextBlock Text="▶  Stay Awake.  ■  Turn Off and pause auto." FontSize="11" Margin="0,0,0,6"/>
     <TextBlock Text="AC + Wi-Fi starts automatically in 5–10 seconds. Unplug or lose Wi-Fi: normal Windows behavior." FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
+    <TextBlock Text="TIMER: on battery, each press picks 1 to 8 hours awake, then sleep. On the charger, Stay Awake ends at 2 AM; change that in Settings." FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
     <TextBlock Text="A / B / C selects artwork. Turn SCENE or TEMPO; ✳ plays an effect. Ⅱ freezes only the artwork." FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
     <TextBlock Text="MEDIA: previous, play/pause, next. Windows chooses the player. VOL sets main output volume; mute stays unchanged." FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
     <TextBlock Text="Wrench key: restart a stuck Search, Start menu or taskbar, or end and restart an app." FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>

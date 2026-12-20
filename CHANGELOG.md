@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 - 2026-12-20
+
+- If Stay Awake is still on at 2 AM, LV-01 now turns it off. With the lid closed and no input for 10 minutes, it also puts the laptop to sleep. With the lid open, Windows decides.
+- Auto waits until 6 AM before starting again. Press Stay Awake to override it for the night, or clear the new checkbox in Settings to stop it happening.
+- Added a TIMER key for battery use: stay awake for 1, 2, 3, 4, 6 or 8 hours, then sleep. The screen stays on while it runs.
+- Turn Off is shorter to make room for TIMER. The Appearance window is now called Settings.
+- These are the first sleep requests LV-01 makes. It still never hibernates, shuts down or writes battery settings.
+- Added 22 sleep checks and one preference check. They use stand-ins for sleep, so they never suspend the computer.
+
 ## 0.5.0 - 2026-12-20
 
 - The FIX window now lists running scripts: PowerShell, cmd, Python, Node and Windows Script Host.

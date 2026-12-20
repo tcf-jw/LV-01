@@ -1,4 +1,4 @@
-﻿param([switch]$ValidateOnly, [switch]$SmokeTest, [switch]$StartPaused, [string]$PreviewPath = '', [ValidateSet('Off','On','Warning')][string]$PreviewState = 'Off', [ValidateSet('Light','Dark')][string]$PreviewTheme = 'Light', [ValidateSet('Orange','Cobalt','Mint','Red','Lilac')][string]$PreviewAccent = 'Orange', [ValidateSet('Device','Guide','Hover','Settings','Fix')][string]$PreviewView = 'Device', [ValidateRange(0,2)][int]$PreviewScene = 0, [switch]$PreviewEffect, [ValidateSet(1,2)][int]$PreviewScale = 2)
+﻿param([switch]$ValidateOnly, [switch]$SmokeTest, [switch]$StartPaused, [string]$PreviewPath = '', [ValidateSet('Off','On','Warning')][string]$PreviewState = 'Off', [ValidateSet('Light','Dark')][string]$PreviewTheme = 'Light', [ValidateSet('Orange','Cobalt','Mint','Red','Lilac')][string]$PreviewAccent = 'Orange', [ValidateSet('Device','Guide','Hover','Settings','Fix','Timer')][string]$PreviewView = 'Device', [ValidateRange(0,2)][int]$PreviewScene = 0, [switch]$PreviewEffect, [ValidateSet(1,2)][int]$PreviewScale = 2)
 
 $ErrorActionPreference = 'Stop'
 $coreScript = Join-Path $PSScriptRoot 'lid-vibe.ps1'
@@ -16,12 +16,13 @@ if ($ValidateOnly) { 'XAML and icon: OK'; return }
 $statusTitle = $window.FindName('StatusTitle'); $statusDetail = $window.FindName('StatusDetail')
 $statusDot = $window.FindName('StatusDot'); $onButton = $window.FindName('OnButton'); $offButton = $window.FindName('OffButton')
 $script:monitor = $null; $script:state = 'Off'; $script:sessionId = ''; $script:errorRead = $null
-$script:uiTick = 0; $script:canStart = $false
+$script:uiTick = 0; $script:canStart = $false; $script:onBattery = $false
 $script:lightState = ''
 $script:autoPaused = [bool]$StartPaused; $script:autoFaulted = $false; $script:readySamples = 0
 $isTest = $SmokeTest -or [bool]$PreviewPath
 . (Join-Path $PSScriptRoot 'lid-vibe-design.ps1')
 . (Join-Path $PSScriptRoot 'lid-vibe-fix.ps1')
+. (Join-Path $PSScriptRoot 'lid-vibe-sleep.ps1')
 
 function Invoke-AutoCheck {
     param([bool]$Eligible)
@@ -68,10 +69,11 @@ function Set-VisualState {
     param([string]$State, [string]$Detail)
     $script:state = $State
     $script:lastDetail = $Detail
-    $color = switch ($State) { 'On' { '#FF6B24' }; 'Warning' { '#FFB06B' }; default { '#B2B2B2' } }
+    $shown = if ($State -eq 'Off' -and $script:timerEnd) { 'On' } else { $State }
+    $color = switch ($shown) { 'On' { '#FF6B24' }; 'Warning' { '#FFB06B' }; default { '#B2B2B2' } }
     $statusDot.Fill = [Windows.Media.BrushConverter]::new().ConvertFromString($color)
-    if ($State -eq 'On') { $statusDot.Fill = $window.Resources['AccentLight'] }
-    Update-ActivityLights $State
+    if ($shown -eq 'On') { $statusDot.Fill = $window.Resources['AccentLight'] }
+    Update-ActivityLights $shown
     Refresh-DeviceDisplay
     $onButton.IsEnabled = $script:canStart -and ($State -in @('Off', 'Warning')) -and -not $script:monitor
     $offButton.IsEnabled = $State -ne 'Stopping'
@@ -82,6 +84,8 @@ function Update-Telemetry {
         $ac = Test-OnAC
         $wifi = $null -ne (Get-ConnectedWifi)
         $script:canStart = $ac -and $wifi
+        $script:onBattery = -not $ac
+        $window.FindName('TimerButton').IsEnabled = $script:onBattery
         $window.FindName('PowerLabel').Text = if ($ac) { 'AC' } else { 'BATTERY' }
         $window.FindName('WifiLabel').Text = if ($wifi) { 'WI-FI' } else { 'OFFLINE' }
         $window.FindName('PowerLed').Fill = [Windows.Media.BrushConverter]::new().ConvertFromString($(if ($ac) { '#3E783B' } else { '#858C7D' }))
@@ -89,7 +93,7 @@ function Update-Telemetry {
         $battery = [System.Windows.Forms.SystemInformation]::PowerStatus.BatteryLifePercent
         $window.FindName('BatteryLabel').Text = if ($battery -ge 0 -and $battery -le 1) { '{0:0}%' -f ($battery * 100) } else { '--%' }
         Set-VisualState $script:state $script:lastDetail
-        if (-not $isTest) { Invoke-AutoCheck $script:canStart }
+        if (-not $isTest) { Invoke-AutoCheck ($script:canStart -and -not (Test-NightHold (Get-Date))) }
     } catch {
         $script:readySamples = 0
         $script:canStart = $false
@@ -132,11 +136,12 @@ function Start-AwakeMonitor {
 }
 
 $onButton.Add_Click({
-    $script:autoPaused = $false; $script:autoFaulted = $false; $script:readySamples = 0
+    $script:autoPaused = $false; $script:autoFaulted = $false; $script:readySamples = 0; $script:nightOverride = $true
     Start-AwakeMonitor
 })
 
 $offButton.Add_Click({
+    if ($script:timerEnd) { Clear-AwakeTimer; return }
     if ($isTest) { return }
     $script:autoPaused = $true; $script:readySamples = 0
     try {
@@ -155,6 +160,7 @@ $timer.Interval = [timespan]::FromSeconds(1)
 $timer.Add_Tick({
     try {
         $script:uiTick++
+        if ($script:timerEnd) { Update-AwakeTimer ([datetime]::UtcNow) (Test-OnAC) }
         if ($script:uiTick % 5 -eq 0) { Update-Telemetry }
         if (-not $script:monitor) { return }
         $workerState = Get-SessionStatus
@@ -165,7 +171,7 @@ $timer.Add_Tick({
             $script:readySamples = 0
             # Recover even after abrupt worker termination; never assume process exit means cleanup succeeded.
             try { Invoke-LidVibe 'Recover' $script:sessionId }
-            catch { $script:autoFaulted = $true; Set-VisualState 'Warning' $_.Exception.Message; return }
+            catch { $script:autoFaulted = $true; $script:sleepWhenStopped = $false; Set-VisualState 'Warning' $_.Exception.Message; return }
             if ($exitCode -ne 0) {
                 $script:autoFaulted = $true
                 $message = if ($errorText) { ($errorText -split "`r?`n")[0] } else { 'Worker stopped unexpectedly. Settings restored.' }
@@ -180,10 +186,12 @@ $timer.Add_Tick({
                 Set-VisualState 'Off' $message
             }
             Update-Telemetry
+            Complete-NightStop ($exitCode -eq 0)
         } elseif ($workerState -and $script:state -ne 'Stopping') {
             if ($workerState.State -eq 'On' -and ([datetime]::UtcNow - [datetime]$workerState.UpdatedUtc).TotalSeconds -gt 15) {
                 Set-VisualState 'Warning' 'Monitor is not responding. Click Turn Off.'
             } else { Set-VisualState $workerState.State $workerState.Detail }
+            if ($script:state -eq 'On' -and $script:uiTick % 5 -eq 0) { Invoke-NightCheck (Get-Date) }
         }
     } catch { Set-VisualState 'Warning' $_.Exception.Message }
 })
@@ -233,7 +241,7 @@ try {
         Set-VisualState 'Off' 'Auto starts on AC + Wi-Fi. Battery use stays normal.'
         if ($onButton.IsEnabled) { throw 'Stay Awake must be disabled when prerequisites are missing.' }
         if ([regex]::Matches($xaml, '<Button x:Name="(?:On|Off)Button"').Count -ne 2) { throw 'The panel must have exactly two power action buttons.' }
-        if ([regex]::Matches($xaml, '<Button\s').Count -ne 15) { throw 'Expected two power actions, five artwork keys, three media keys, fix, settings, help, minimize and close.' }
+        if ([regex]::Matches($xaml, '<Button\s').Count -ne 16) { throw 'Expected two power actions, sleep timer, five artwork keys, three media keys, fix, settings, help, minimize and close.' }
         if (-not [Windows.Shell.WindowChrome]::GetWindowChrome($window)) { throw 'Native drag/system-menu chrome missing.' }
         Update-Telemetry
         $script:preferences.Theme = $PreviewTheme
@@ -260,6 +268,7 @@ try {
             if ($PreviewView -eq 'Hover') { Set-DeviceHint 'Off' }
             if ($PreviewView -eq 'Settings') { Show-DeviceSettings; $script:settingsWindow.UpdateLayout() }
             if ($PreviewView -eq 'Fix') { Show-DeviceFix; $script:fixTimer.Stop(); $script:fixWindow.UpdateLayout() }
+            if ($PreviewView -eq 'Timer') { Set-VisualState 'Off' 'Battery mode'; $window.FindName('PowerLabel').Text = 'BATTERY'; $window.FindName('TimerButton').IsEnabled = $true; Step-AwakeTimer ([datetime]::UtcNow); Step-AwakeTimer ([datetime]::UtcNow) }
             Set-ArtScene $PreviewScene
             if ($PreviewEffect) { $script:art.Trigger(); $script:art.Advance(0.12,1) }
             Invoke-ArtFrame 0

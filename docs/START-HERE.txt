@@ -1,8 +1,12 @@
-LV-01 / Windows x64 / v0.5.0
+LV-01 / Windows x64 / v0.6.0
 
 Double-click LV-01.exe. Keep the app open; wait for AWAKE before closing the lid.
 The triangle starts Stay Awake; the square turns it off and pauses automatic starts.
 AC power and Wi-Fi are required. Unplugging or losing Wi-Fi restores normal Windows behavior.
+
+At 2 AM, Stay Awake turns off and the laptop sleeps if the lid is closed and nobody is using it.
+For overnight jobs, clear "Sleep at 2 AM" in the three-line menu. Auto starts again at 6 AM.
+TIMER works on battery: each press picks 1, 2, 3, 4, 6 or 8 hours awake, then sleep. The screen stays on.
 
 A/B/C select the cow, orbit or scope. The asterisk plays an effect.
 MEDIA keys control previous / play-pause / next in the player Windows selects.
@@ -12,7 +16,7 @@ It follows keyboard volume and output changes. MUTE means unmute in Windows; the
 The wrench opens FIX: restart a stuck Search, Start menu or taskbar, or end/restart an app.
 It also lists running scripts (PowerShell, cmd, Python, Node) and what started each one.
 Ending an app loses its unsaved work, so End and Restart ask for a second click.
-The three-line menu changes appearance. Hover controls or the circled i for help.
+The three-line menu changes appearance and the 2 AM sleep. Hover controls or the circled i for help.
 
 This first release is unsigned. Windows may show an unknown-publisher warning.
 Download only from https://github.com/tcf-jw/LV-01/releases and compare SHA256SUMS.txt if needed.

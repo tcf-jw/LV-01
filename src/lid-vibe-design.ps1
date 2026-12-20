@@ -1,5 +1,5 @@
 ﻿# Presentation only. This module never calls the power worker or edits power settings.
-$script:preferences = [ordered]@{ Version=2; Theme='Light'; Accent='Orange'; Brightness=0.95; Tempo=1.0; Motion=$true; Scene=0 }
+$script:preferences = [ordered]@{ Version=2; Theme='Light'; Accent='Orange'; Brightness=0.95; Tempo=1.0; Motion=$true; Scene=0; NightSleep=$true }
 $script:preferencePath = Join-Path $script:dataRoot '.lid-vibe-preferences.json'
 $script:preferenceNote = 'Saved on this computer.'
 $script:pointerHint = ''; $script:focusHint = ''; $script:lastDetail = ''
@@ -11,7 +11,7 @@ $script:artFrozen=$false; $script:art=$null; $script:artTimer=$null
 
 function Get-ValidatedPreferences {
     param($InputValue)
-    $value = [ordered]@{ Version=2; Theme='Light'; Accent='Orange'; Brightness=0.95; Tempo=1.0; Motion=$true; Scene=0 }
+    $value = [ordered]@{ Version=2; Theme='Light'; Accent='Orange'; Brightness=0.95; Tempo=1.0; Motion=$true; Scene=0; NightSleep=$true }
     if ($null -eq $InputValue) { return $value }
     if ($InputValue.Theme -in @('Light','Dark')) { $value.Theme = $InputValue.Theme }
     if ($InputValue.Accent -in @('Orange','Cobalt','Mint','Red','Lilac')) { $value.Accent = $InputValue.Accent }
@@ -24,6 +24,7 @@ function Get-ValidatedPreferences {
     }
     if ($InputValue.Scene -is [int] -or $InputValue.Scene -is [long]) { $value.Scene = [int][Math]::Max([long]0,[Math]::Min([long]2,[long]$InputValue.Scene)) }
     if ($InputValue.Motion -is [bool]) { $value.Motion = $InputValue.Motion }
+    if ($InputValue.NightSleep -is [bool]) { $value.NightSleep = $InputValue.NightSleep }
     return $value
 }
 
@@ -82,6 +83,7 @@ function Apply-DevicePalette {
         $script:settingsWindow.Content.Background = $window.Resources['Casing']
         $script:settingsWindow.Foreground = $window.Resources['Ink']
         $script:settingsWindow.FindName('MotionChoice').Foreground = $window.Resources['Ink']
+        $script:settingsWindow.FindName('NightChoice').Foreground = $window.Resources['Ink']
         $script:settingsWindow.FindName('Done').Foreground = $window.Resources['Ink']
     }
     if ($script:fixWindow) {
@@ -126,7 +128,13 @@ function Refresh-DeviceDisplay {
             'MediaPrevious' { $title='PREVIOUS TRACK'; $detail='Windows chooses the player. Restart or go back a track.' }
             'MediaPlayPause' { $title='PLAY / PAUSE'; $detail='Toggle playback in the player selected by Windows.' }
             'MediaNext' { $title='NEXT TRACK'; $detail='Next track or video, if the player supports it.' }
-            'Off' { $title='TURN OFF'; $detail='Pause auto. Restore Windows settings.' }
+            'Off' { $title='TURN OFF'; $detail=if ($script:timerEnd) {'Cancel the sleep timer.'} else {'Pause auto. Restore Windows settings.'} }
+            'Timer' {
+                $title='SLEEP TIMER'; $next=Get-NextTimerStep
+                $detail=if ($script:timerEnd) { 'Sleeps at {0:HH:mm}. Press for {1}.' -f $script:timerEnd.ToLocalTime(),$(if ($next) {"$next hours"} else {'off'}) }
+                    elseif ($script:onBattery) { 'Stay awake on battery, then sleep. Press for 1 hour.' }
+                    else { 'For battery use. On the charger, use Stay Awake.' }
+            }
             'Glow' { $title = 'DISPLAY  {0:0}%' -f ($script:preferences.Brightness*100); $detail='Adjust this display. Laptop brightness stays unchanged.' }
             'Tempo' { $title = 'TEMPO  {0:0.0}x' -f $script:preferences.Tempo; $detail='Set the speed of the artwork and activity lights.' }
             'Scene' { $title='SCENE SELECT'; $detail='0 / Pasture    1 / Orbit    2 / Scope' }
@@ -134,13 +142,13 @@ function Refresh-DeviceDisplay {
             'Orbit' { $title='ORBIT'; $detail='Moons in motion. The effect key sends a comet.' }
             'Wave' { $title='SCOPE'; $detail='Synthetic waves. Turn TEMPO to change their rhythm.' }
             'Freeze' { $title=if ($script:artFrozen) {'UNFREEZE ART'} else {'FREEZE ART'}; $detail='Pause the artwork only. Power monitoring continues.' }
-            'Burst' { $title='PLAY EFFECT'; $detail=if (-not $script:preferences.Motion) {'Enable motion in Appearance to play effects.'} elseif ($script:artFrozen) {'Unfreeze the artwork first.'} else {'Pasture: hearts. Orbit: comet. Scope: wave burst.'} }
+            'Burst' { $title='PLAY EFFECT'; $detail=if (-not $script:preferences.Motion) {'Enable motion in Settings to play effects.'} elseif ($script:artFrozen) {'Unfreeze the artwork first.'} else {'Pasture: hearts. Orbit: comet. Scope: wave burst.'} }
         }
     } else {
-        $title = switch ($script:state) { 'On' {'AWAKE'}; 'Starting' {'STARTING'}; 'Stopping' {'STOPPING'}; default {if ($script:autoPaused) {'PAUSED'} else {'STANDBY'}} }
+        $title = switch ($script:state) { 'On' {'AWAKE'}; 'Starting' {'STARTING'}; 'Stopping' {'STOPPING'}; default {if ($script:timerEnd) {'AWAKE'} elseif ($script:autoPaused) {'PAUSED'} else {'STANDBY'}} }
         $detail = switch ($script:state) {
-            'On' {'AC + WI-FI'}; 'Starting' {'Checking connections'}; 'Stopping' {'Restoring Windows settings'}
-            default { if ($script:autoPaused) { 'Press Stay Awake to resume' } elseif ($script:canStart) { 'Auto starts shortly' } else { 'Waiting for AC + Wi-Fi' } }
+            'On' {if ($script:preferences.NightSleep -and -not $script:nightOverride) {'AC + WI-FI / SLEEPS 02:00'} else {'AC + WI-FI'}}; 'Starting' {'Checking connections'}; 'Stopping' {'Restoring Windows settings'}
+            default { if ($script:timerEnd) { 'Battery. Sleeps at {0:HH:mm}' -f $script:timerEnd.ToLocalTime() } elseif ($script:autoPaused) { 'Press Stay Awake to resume' } elseif ($script:canStart -and (Test-NightHold (Get-Date))) { 'Night pause. Auto resumes at 06:00' } elseif ($script:canStart) { 'Auto starts shortly' } else { 'Waiting for AC + Wi-Fi' } }
         }
     }
     $key = "$title|$detail"
@@ -154,13 +162,13 @@ function Refresh-DeviceDisplay {
     $script:lastDisplayKey = $key
     $window.FindName('ArtStrip').Visibility = if ($script:state -eq 'Warning' -or $hint -or $script:mediaNotice) { 'Collapsed' } else { 'Visible' }
     $window.FindName('ModeLabel').Visibility = if ($hint -or $script:mediaNotice -or $script:state -eq 'Warning') { 'Collapsed' } else { 'Visible' }
-    $window.FindName('ModeLabel').Text = if ($script:autoPaused) {'AUTO / PAUSED'} elseif ($script:autoFaulted) {'AUTO / CHECK'} else {'AUTO'}
+    $window.FindName('ModeLabel').Text = if ($script:timerEnd) {'TIMER'} elseif ($script:autoPaused) {'AUTO / PAUSED'} elseif ($script:autoFaulted) {'AUTO / CHECK'} else {'AUTO'}
 }
 
 function Set-DeviceHint { param([string]$Hint) $script:pointerHint = $Hint; Refresh-DeviceDisplay }
 function Get-ControlHint {
     param([string]$Name)
-    switch ($Name) { 'OnButton' {'Awake'}; 'OnHoverSurface' {'Awake'}; 'OffButton' {'Off'}; 'OffHoverSurface' {'Off'}; 'GlowDial' {'Glow'}; 'TempoDial' {'Tempo'}; 'SceneDial' {'Scene'}; 'CowButton' {'Cow'}; 'OrbitButton' {'Orbit'}; 'WaveButton' {'Wave'}; 'FreezeButton' {'Freeze'}; 'BurstButton' {'Burst'}; 'MediaPreviousButton' {'MediaPrevious'}; 'MediaPlayPauseButton' {'MediaPlayPause'}; 'MediaNextButton' {'MediaNext'}; 'VolumeSlider' {'Volume'}; default {''} }
+    switch ($Name) { 'OnButton' {'Awake'}; 'OnHoverSurface' {'Awake'}; 'OffButton' {'Off'}; 'OffHoverSurface' {'Off'}; 'TimerButton' {'Timer'}; 'TimerHoverSurface' {'Timer'}; 'GlowDial' {'Glow'}; 'TempoDial' {'Tempo'}; 'SceneDial' {'Scene'}; 'CowButton' {'Cow'}; 'OrbitButton' {'Orbit'}; 'WaveButton' {'Wave'}; 'FreezeButton' {'Freeze'}; 'BurstButton' {'Burst'}; 'MediaPreviousButton' {'MediaPrevious'}; 'MediaPlayPauseButton' {'MediaPlayPause'}; 'MediaNextButton' {'MediaNext'}; 'VolumeSlider' {'Volume'}; default {''} }
 }
 
 function Set-HelpVisible {
@@ -194,16 +202,17 @@ function Show-DeviceSettings {
     if ($script:settingsWindow) { $script:settingsWindow.Activate() | Out-Null; return }
     $settingsMarkup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
- Title="LV-01 appearance" Width="308" Height="310" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+ Title="LV-01 settings" Width="308" Height="310" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
  <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="43" ResizeBorderThickness="0" CornerRadius="8" GlassFrameThickness="0" UseAeroCaptionButtons="False"/></shell:WindowChrome.WindowChrome>
  <Border BorderBrush="#898B80" BorderThickness="1" Padding="20,14">
   <StackPanel>
-   <Grid Margin="0,0,0,17"><TextBlock Text="Appearance" FontSize="18" FontWeight="Light"/><Button x:Name="Done" Content="&#xD7;" Width="25" Height="24" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" FontSize="18" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close settings"/></Grid>
+   <Grid Margin="0,0,0,17"><TextBlock Text="Settings" FontSize="18" FontWeight="Light"/><Button x:Name="Done" Content="&#xD7;" Width="25" Height="24" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" FontSize="18" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close settings"/></Grid>
    <TextBlock Text="Casing" FontSize="11" Margin="0,0,0,5"/>
    <ComboBox x:Name="ThemeChoice" Height="30" Margin="0,0,0,12" AutomationProperties.Name="Casing theme"><ComboBoxItem Content="Light"/><ComboBoxItem Content="Dark"/></ComboBox>
    <TextBlock Text="Accent" FontSize="11" Margin="0,0,0,5"/>
    <ComboBox x:Name="AccentChoice" Height="30" Margin="0,0,0,15" AutomationProperties.Name="Accent colour"><ComboBoxItem Content="Orange"/><ComboBoxItem Content="Cobalt"/><ComboBoxItem Content="Mint"/><ComboBoxItem Content="Red"/><ComboBoxItem Content="Lilac"/></ComboBox>
-   <CheckBox x:Name="MotionChoice" Content="Animate the display and lights" FontSize="11" Margin="0,0,0,15"/>
+   <CheckBox x:Name="MotionChoice" Content="Animate the display and lights" FontSize="11" Margin="0,0,0,10"/>
+   <CheckBox x:Name="NightChoice" Content="Sleep at 2 AM if Stay Awake is still on" FontSize="11" Margin="0,0,0,15"/>
    <TextBlock x:Name="SaveNote" FontSize="10" TextWrapping="Wrap"/>
   </StackPanel>
  </Border>
@@ -217,6 +226,7 @@ function Show-DeviceSettings {
         foreach ($item in $combo.Items) { if ($item.Content -eq $script:preferences[$pair[1]]) { $combo.SelectedItem = $item } }
     }
     $script:settingsWindow.FindName('MotionChoice').IsChecked = $script:preferences.Motion
+    $script:settingsWindow.FindName('NightChoice').IsChecked = $script:preferences.NightSleep
     $script:settingsWindow.FindName('SaveNote').Text = $script:preferenceNote
     $script:settingsWindow.FindName('Done').Add_Click({ $script:settingsWindow.Close() })
     $script:settingsWindow.Add_PreviewKeyDown({param($sender,$eventArgs) if ($eventArgs.Key -eq 'Escape') { $sender.Close(); $eventArgs.Handled=$true }})
@@ -238,6 +248,11 @@ function Show-DeviceSettings {
         if (-not $script:preferences.Motion) { if ($script:art) { $script:art.ClearEffect() }; $window.FindName('DisplayContent').BeginAnimation([Windows.UIElement]::OpacityProperty,$null) }
         Queue-PreferenceSave
     })
+    $script:settingsWindow.FindName('NightChoice').Add_Click({
+        param($sender,$eventArgs)
+        $script:preferences.NightSleep = [bool]$sender.IsChecked
+        Refresh-DeviceDisplay; Queue-PreferenceSave
+    })
     $script:settingsWindow.Show()
 }
 
@@ -250,12 +265,12 @@ function Initialize-DeviceDesign {
     $script:saveTimer.Interval = [timespan]::FromMilliseconds(400)
     $script:saveTimer.Add_Tick({ $script:saveTimer.Stop(); Save-DevicePreferences })
     Apply-DevicePalette
-    foreach ($name in @('OnHoverSurface','OffHoverSurface','GlowDial','TempoDial','SceneDial','CowButton','OrbitButton','WaveButton','FreezeButton','BurstButton','MediaPreviousButton','MediaPlayPauseButton','MediaNextButton','VolumeSlider')) {
+    foreach ($name in @('OnHoverSurface','OffHoverSurface','TimerHoverSurface','GlowDial','TempoDial','SceneDial','CowButton','OrbitButton','WaveButton','FreezeButton','BurstButton','MediaPreviousButton','MediaPlayPauseButton','MediaNextButton','VolumeSlider')) {
         $control = $window.FindName($name)
         $control.Add_MouseEnter({param($sender,$eventArgs) Set-DeviceHint (Get-ControlHint $sender.Name) })
         $control.Add_MouseLeave({param($sender,$eventArgs) if (-not $script:dialDrag) { Set-DeviceHint '' } })
     }
-    foreach ($name in @('OnButton','OffButton','GlowDial','TempoDial','SceneDial','CowButton','OrbitButton','WaveButton','FreezeButton','BurstButton','MediaPreviousButton','MediaPlayPauseButton','MediaNextButton','VolumeSlider')) {
+    foreach ($name in @('OnButton','OffButton','TimerButton','GlowDial','TempoDial','SceneDial','CowButton','OrbitButton','WaveButton','FreezeButton','BurstButton','MediaPreviousButton','MediaPlayPauseButton','MediaNextButton','VolumeSlider')) {
         $control = $window.FindName($name)
         $control.Add_GotKeyboardFocus({param($sender,$eventArgs) $script:focusHint=Get-ControlHint $sender.Name; Refresh-DeviceDisplay })
         $control.Add_LostKeyboardFocus({ $script:focusHint=''; Refresh-DeviceDisplay })
@@ -308,6 +323,7 @@ function Initialize-DeviceDesign {
     Initialize-MediaKeys
     Initialize-DeviceVolume
     Initialize-DeviceFix
+    Initialize-SleepControls
     $script:designReady = $true
 }
 
@@ -363,6 +379,9 @@ function Test-DeviceDesign {
         $motion.IsChecked=$false
         $motion.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         if ($window.FindName('Pulse0').HasAnimatedProperties -or $window.FindName('DisplayContent').HasAnimatedProperties) { throw 'Motion-off did not stop animation.' }
+        $nightChoice=$script:settingsWindow.FindName('NightChoice'); $nightChoice.IsChecked=$false
+        $nightChoice.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        if ($script:preferences.NightSleep -or $statusDetail.Text -ne 'AC + WI-FI') { throw '2 AM sleep setting did not turn off.' }
         $script:settingsWindow.FindName('Done').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         if ($script:settingsWindow) { throw 'Settings close failed.' }
         foreach ($pair in @(@('OrbitButton',1),@('WaveButton',2),@('CowButton',0))) {
@@ -392,6 +411,7 @@ function Test-DeviceDesign {
         Test-MediaButtons
         Test-VolumeSlider
         Test-DeviceFix
+        Test-SleepControls
         $script:designChecksPassed=$true
         'Design interactions: OK (hover, warnings, guide, dials, keyboard, wheel, themes, accents, motion)'
     } finally {

@@ -6,7 +6,7 @@
 )
 
 # Windows PowerShell 5.1. Only the AC lid action is temporarily changed.
-# No sleep, hibernate, shutdown, or battery-setting writes exist in this utility.
+# This worker never requests sleep or writes battery settings. Sleep requests live in lid-vibe-sleep.ps1.
 $ErrorActionPreference = 'Stop'
 # The executable supplies a stable per-user data folder across app upgrades.
 # Direct script launches retain the existing adjacent-file behavior.

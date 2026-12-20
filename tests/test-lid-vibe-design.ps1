@@ -15,6 +15,7 @@ Assert ($prefs.Theme -eq 'Light' -and $prefs.Accent -eq 'Orange' -and $prefs.Mot
 Assert ($prefs.Brightness -eq 1 -and $prefs.Tempo -eq 0.5) 'dial bounds are clamped'
 $prefs=Get-ValidatedPreferences ([pscustomobject]@{Brightness='NaN';Tempo='Infinity'})
 Assert ($prefs.Brightness -eq 0.95 -and $prefs.Tempo -eq 1) 'non-finite values rejected'
+Assert ($prefs.NightSleep -and -not (Get-ValidatedPreferences ([pscustomobject]@{NightSleep=$false})).NightSleep) '2 AM sleep is on by default and can be turned off'
 $prefs=Get-ValidatedPreferences ([pscustomobject]@{Scene=2})
 Assert ($prefs.Scene -eq 2) 'scene choice round-trips'
 $prefs=Get-ValidatedPreferences ([pscustomobject]@{Scene=[long]::MaxValue})
@@ -49,4 +50,4 @@ try {
     Get-ChildItem -LiteralPath $testRoot -File | Remove-Item -Force
     Remove-Item -LiteralPath $testRoot
 }
-'12 preference checks passed. Only isolated temporary files used; no power changes.'
+'13 preference checks passed. Only isolated temporary files used; no power changes.'

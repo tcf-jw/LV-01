@@ -10,6 +10,24 @@
 | On, plugged in | Wi-Fi disconnects | Stay Awake turns off at the next Wi-Fi check, normally within five seconds. Windows controls sleep again. |
 | On | Click Turn Off or close the panel | The idle-sleep request is released and the previous AC lid action is restored. Turn Off pauses auto; closing exits the app. |
 
+## Night sleep and the battery timer
+
+| State 1 | State 2 | Result |
+|---|---|---|
+| On at 2 AM, lid closed | No input for 10 minutes | Stay Awake turns off, the AC lid action is restored, then LV-01 asks Windows to sleep. If restoring fails, it shows a warning and does not ask. |
+| On at 2 AM, lid closed | Still in use, such as on an external screen | Waits until there has been no input for 10 minutes. |
+| On at 2 AM, lid open | Next five-second check | Stay Awake turns off. Windows sleep timers and lid action apply. No sleep request. |
+| Between 2 AM and 6 AM | Power and Wi-Fi available | Auto waits until 6 AM. Pressing Stay Awake overrides this for the rest of the night. |
+| 2 AM sleep cleared in Settings | 2 AM | Nothing changes. Stay Awake keeps running. |
+| On battery | Press TIMER | Stays awake with the screen on for 1, 2, 3, 4, 6 or 8 hours from that press. The next press after 8 turns it off. |
+| Timer running | Time is up | LV-01 asks Windows to sleep once. |
+| Timer running | Close the lid | The Windows battery lid action applies. If time is left when you reopen it, the timer continues; if the time has passed, it ends without sleeping again. |
+| Timer running | Connect the charger, press Turn Off, or close LV-01 | The timer ends without sleeping. Turn Off cancels only the timer and leaves auto as it was. |
+
+On Modern Standby laptops LV-01 sleeps by turning the screen off, which is how Windows enters standby there. Other computers get a normal suspend request. It never asks for hibernation, although Windows may hibernate later under its own rules.
+
+The timer keeps the screen on because Windows [ends other power requests on battery](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest#remarks) five minutes after the sleep timeout on Modern Standby. Critical-battery protection still applies.
+
 ## Other situations
 
 | State 1 | State 2 | Result |
@@ -53,7 +71,7 @@ The executable stores these in `%LOCALAPPDATA%\LV-01`:
 - `.lid-vibe-restore.json`: original plan and AC lid action, retained until restoration succeeds.
 - `.lid-vibe-status.json`: worker state, PID, session ID and update time.
 - `.lid-vibe.stop`: a session-specific stop signal.
-- `.lid-vibe-preferences.json`: theme, accent, brightness, tempo, scene and motion.
+- `.lid-vibe-preferences.json`: theme, accent, brightness, tempo, scene, motion and the 2 AM sleep choice.
 
 The internal filenames retain the original project name for compatibility. Running the source scripts directly keeps these files beside the scripts unless `LV01_DATA_DIR` is explicitly set. The app and original Lid Vibe scripts share per-user mutex names so they cannot run duplicate panels or workers. Close the older version before opening the EXE.
 
