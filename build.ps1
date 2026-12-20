@@ -19,7 +19,7 @@ $arguments+=(Join-Path $root 'packaging\Program.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Executable build failed.' }
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $root 'docs\START-HERE.txt') -Destination $dist -Force
-$zip=Join-Path $dist 'LV-01-v0.4.0-windows-x64.zip'
+$zip=Join-Path $dist 'LV-01-v0.5.0-windows-x64.zip'
 Compress-Archive -LiteralPath $exe,(Join-Path $dist 'LICENSE'),(Join-Path $dist 'START-HERE.txt') -DestinationPath $zip -Force
 $checksums=@($exe,$zip) | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant(),(Split-Path $_ -Leaf) }
 [IO.File]::WriteAllLines((Join-Path $dist 'SHA256SUMS.txt'),[string[]]$checksums,[Text.Encoding]::ASCII)

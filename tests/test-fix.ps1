@@ -62,8 +62,47 @@ Assert ((Stop-FixApp 'C:\Apps\LV-01.exe') -eq 'Ended' -and -not $script:fixLog.C
 $script:fixStart={ param([string]$Path) throw 'Store apps refuse direct launch' }
 Assert ((Start-FixApp 'C:\Apps\Store.exe') -eq 'StartFailed') 'a failed relaunch is reported'
 
+# SCRIPTS list: what each PowerShell, cmd, Python or Node process runs, and what started it.
+$start=[datetime]'2026-01-01 12:00'
+function New-Script { param([int]$Id,[int]$Parent,[string]$Name,[string]$Command,[int]$Second=0,[int]$Session=$script:fixSession)
+    [pscustomobject]@{ Id=$Id; Parent=$Parent; Name=$Name; Command=$Command; Started=$start.AddSeconds($Second); Session=$Session }
+}
+function Get-Label { param([string]$Name,[string]$Command) $about=Get-FixScriptAbout (New-Script 1 0 $Name $Command); "$($about.Label)|$($about.Folder)" }
+Assert ((Get-Label 'powershell.exe' '"C:\Windows\powershell.exe" -NoProfile -File "C:\My Jobs\sync.ps1" -Fast') -eq 'sync.ps1|C:\My Jobs') 'a quoted script path with spaces is read'
+Assert ((Get-Label 'cmd.exe' 'C:\Windows\cmd.exe /c ""C:\jobs\run_all.bat""') -eq 'run_all.bat|C:\jobs') 'Task Scheduler batch files are read'
+Assert ((Get-Label 'powershell.exe' "powershell.exe -Command `"`$p='x'; & `$p -File 'C:\jobs\pull.ps1'; exit 1`"") -eq 'pull.ps1|C:\jobs') 'a script inside a command string is read'
+Assert ((Get-Label 'python.exe' '.venv\Scripts\python.exe  -m jobs.dispatcher --once') -eq 'jobs.dispatcher|') 'Python modules are read'
+Assert ((Get-Label 'cmd.exe' 'C:\Windows\cmd.exe /d /s /c "npx ^"tool@latest^""') -eq 'npx tool@latest|') 'a command without a script shows the command'
+Assert ((Get-Label 'cmd.exe' 'C:\Windows\cmd.exe /c ""C:\Apps\v1\helper.exe" --pipe"') -eq 'helper.exe --pipe|') 'a program run through cmd is named without its folder'
+Assert ((Get-Label 'pwsh.exe' 'pwsh.exe -NoProfile -EncodedCommand dAByAGEA') -eq 'pwsh, encoded command|') 'encoded commands are named, not guessed'
+Assert ((Get-Label 'powershell.exe' 'C:\Windows\powershell.exe') -eq 'powershell, no script|' -and (Get-Label 'cmd.exe' '') -eq 'cmd, no script|') 'a bare prompt or hidden command line is labelled'
+$data=[pscustomobject]@{ Tasks=@{ 20='Nightly jobs' }; Processes=@(
+    (New-Script 10 1 'svchost.exe' '' 0 0),
+    (New-Script 20 10 'cmd.exe' 'cmd.exe /c ""C:\jobs\run_all.bat""' 10),
+    (New-Script 21 20 'python.exe' 'python -m jobs.dispatcher' 11),
+    (New-Script 22 21 'cmd.exe' 'cmd.exe /c "python -m jobs.probe --once"' 12),
+    (New-Script 23 22 'python.exe' 'python -m jobs.probe --once' 13),
+    (New-Script 30 1 'claude.exe' 'claude' 1),
+    (New-Script 31 30 'python.exe' 'python C:/tools/server.py' 2),
+    (New-Script 32 30 'python.exe' 'python C:/tools/server.py' 5),
+    (New-Script 40 999 'powershell.exe' 'powershell -File C:\watch\vpn.ps1' 3),
+    (New-Script 50 51 'pwsh.exe' 'pwsh -File C:\a\b.ps1' 4),
+    (New-Script 51 1 'notepad.exe' 'notepad' 60),
+    (New-Script 60 10 'cmd.exe' 'cmd /c other.bat' 1 ($script:fixSession+1)),
+    (New-Script $PID 1 'powershell.exe' 'powershell -File C:\a\lv.ps1' 1)
+) }
+$scripts=@(Get-FixScriptRows $data)
+Assert ((($scripts | ForEach-Object Label) -join ',') -eq 'run_all.bat,b.ps1,vpn.ps1,server.py') 'one row per script tree: tasks first, then newest; other users and LV-01 itself are left out'
+Assert ($scripts[0].Source -eq 'Task: Nightly jobs' -and $scripts[0].Now -eq 'jobs.probe') 'a scheduled task is named, with the step it is on now'
+Assert ($scripts[3].Source -eq 'Claude' -and $scripts[3].Count -eq 2 -and $scripts[3].Started -eq $start.AddSeconds(2)) 'identical scripts are counted once, from the oldest start'
+Assert ($scripts[1].Source -eq 'Launcher has closed' -and $scripts[2].Source -eq 'Launcher has closed') 'a missing launcher or a reused process ID is not blamed'
+Assert (@(Get-FixScriptRows ([pscustomobject]@{ Tasks=@{}; Processes=@() })).Count -eq 0) 'no scripts gives no rows'
+Assert ((Format-FixAge ([timespan]::FromSeconds(42))) -eq '42s' -and (Format-FixAge ([timespan]::FromMinutes(27))) -eq '27m' -and (Format-FixAge ([timespan]::FromHours(11.5))) -eq '11h 30m') 'run times are short'
+
 # Live check against throwaway processes only: a sleeping console app compiled into a temp folder.
 . $fixScript
+$selfRow=@(& $script:fixScriptQuery).Processes | Where-Object { $_.Id -eq $PID }
+Assert ($selfRow -and $selfRow.Name -match '^(powershell|pwsh)\.exe$' -and $selfRow.Session -eq $script:fixSession -and $selfRow.Started -is [datetime]) 'the live process query returns real processes'
 $testRoot=Join-Path ([IO.Path]::GetTempPath()) ('LV01-fix-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 $dummy=Join-Path $testRoot 'lv01-fix-dummy.exe'
@@ -88,4 +127,4 @@ try {
     if ((Split-Path $absolute -Leaf) -notlike 'LV01-fix-*') { throw 'Refusing cleanup outside the fix test folder.' }
     Remove-Item -LiteralPath $absolute -Recurse -Force
 }
-'21 fix checks passed; only throwaway test processes were ended.'
+'36 fix checks passed; only throwaway test processes were ended.'

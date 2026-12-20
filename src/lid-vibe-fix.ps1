@@ -19,6 +19,97 @@ $script:fixClose={ param($Process) [void]$Process.CloseMainWindow() }
 $script:fixStop={ param($Process) $Process.Kill() }
 $script:fixStart={ param([string]$Path) Start-Process -FilePath $Path | Out-Null }
 $script:fixWait={ param([int]$Milliseconds) Start-Sleep -Milliseconds $Milliseconds }
+$script:fixReadScripts={ Start-FixScriptRead }
+
+# SCRIPTS list: view only. Shows which script each console program runs and what started it.
+$script:fixScriptHosts=@('powershell','pwsh','cmd','python','pythonw','py','node','wscript','cscript')
+$script:fixLaunchers=@{ claude='Claude'; WindowsTerminal='Terminal window'; explorer='You, or sign-in startup'; svchost='A Windows service' }
+$script:fixScriptShell=$null; $script:fixScriptRead=$null; $script:fixScriptTimer=$null
+# Takes about half a second, so the window runs it in its own runspace.
+$script:fixScriptQuery={
+    $tasks=@{}
+    try {
+        $service=New-Object -ComObject Schedule.Service; $service.Connect()
+        foreach ($task in $service.GetRunningTasks(1)) { # 1 includes tasks marked hidden.
+            $tasks[[int]$task.EnginePID]=[string]$task.Name }
+    } catch { } # Without Task Scheduler, the parent process still names a source.
+    $processes=foreach ($process in (Get-CimInstance -Query 'SELECT ProcessId,ParentProcessId,SessionId,Name,CommandLine,CreationDate FROM Win32_Process' -ErrorAction Stop)) {
+        [pscustomobject]@{ Id=[int]$process.ProcessId; Parent=[int]$process.ParentProcessId; Name=[string]$process.Name; Command=[string]$process.CommandLine; Started=$process.CreationDate; Session=[int]$process.SessionId }
+    }
+    [pscustomobject]@{ Tasks=$tasks; Processes=@($processes) }
+}
+
+function Get-FixScriptAbout {
+    param($Process)
+    $exe=$Process.Name -replace '\.exe$',''; $command=$Process.Command; $label=''; $folder=''
+    $types='\.(?:ps1|bat|cmd|py|pyw|js|mjs|cjs|vbs)'
+    if ($exe -like 'py*' -and $command -match '\s-m\s+([\w.]+)') { $label=$matches[1] }
+    # Either a quoted full path, which may hold spaces, or a single word ending in a script extension.
+    elseif ($command -match "`"((?:[a-z]:[\\/]|\\\\)[^`"]+$types)`"|([^\s`"']+$types)(?=`$|[\s`"'])") {
+        $path=([string]$matches[1]+[string]$matches[2]).Replace('/','\'); $cut=$path.LastIndexOf('\')
+        $label=$path.Substring($cut+1); if ($cut -gt 0) { $folder=$path.Substring(0,$cut) }
+    }
+    elseif ($exe -in @('powershell','pwsh') -and $command -match '\s-e(?:c|nc|ncodedcommand)?\s') { $label="$exe, encoded command" }
+    elseif ($command -match '\s(?:/c|-c|-command)\s+(.+)$') { $label=($matches[1] -replace '[\^"]','').Trim() -replace '^[a-z]:\\(?:[^\\\s]+\\)*','' }
+    if (-not $label) { $label="$exe, no script" }
+    return [pscustomobject]@{ Label=$label; Folder=$folder }
+}
+
+function Get-FixParent {
+    param($Process,[hashtable]$Index)
+    $parent=$Index[$Process.Parent]
+    # Windows reuses process IDs: a "parent" that started later is a different program.
+    if ($parent -and $parent.Id -ne $Process.Id -and $parent.Started -le $Process.Started) { return $parent }
+}
+
+function Get-FixScriptSource {
+    param($Process,[hashtable]$Index,[hashtable]$Tasks)
+    $current=$Process
+    for ($depth=0; $current -and $depth -lt 20; $depth++) {
+        if ($Tasks.ContainsKey($current.Id)) { return "Task: $($Tasks[$current.Id])" }
+        $current=Get-FixParent $current $Index
+    }
+    $parent=Get-FixParent $Process $Index
+    if (-not $parent) { return 'Launcher has closed' }
+    $name=$parent.Name -replace '\.exe$',''
+    if ($script:fixLaunchers.ContainsKey($name)) { return $script:fixLaunchers[$name] }
+    return $name
+}
+
+function Get-FixScriptRows {
+    param($Data)
+    $index=@{}; $children=@{}; $roots=@(); $rows=@{}
+    foreach ($process in $Data.Processes) { $index[$process.Id]=$process }
+    $scripts=@($Data.Processes | Where-Object { $_.Session -eq $script:fixSession -and $_.Id -ne $PID -and $script:fixScriptHosts -contains ($_.Name -replace '\.exe$','') })
+    $ids=@{}; foreach ($process in $scripts) { $ids[$process.Id]=$true }
+    foreach ($process in $scripts) {
+        $parent=Get-FixParent $process $index
+        if ($parent -and $ids.ContainsKey($parent.Id)) { $children[$parent.Id]=@($children[$parent.Id])+$process } else { $roots+=$process }
+    }
+    foreach ($root in $roots) {
+        # A batch file that runs Python that runs another script is one row; the newest step is what it does now.
+        $step=$root
+        while ($children.ContainsKey($step.Id)) { $step=$children[$step.Id] | Where-Object { $_ } | Sort-Object Started | Select-Object -Last 1 }
+        $about=Get-FixScriptAbout $root; $now=(Get-FixScriptAbout $step).Label
+        if ($now -eq $about.Label) { $now='' }
+        $source=Get-FixScriptSource $root $index $Data.Tasks
+        $key=@($about.Label,$about.Folder,$source,$now) -join '|'
+        if (-not $rows.ContainsKey($key)) {
+            $commands=@($root.Command,$step.Command | Where-Object { $_ } | Select-Object -Unique)
+            $rows[$key]=[pscustomobject]@{ Label=$about.Label; Folder=$about.Folder; Source=$source; Now=$now; Count=0; Started=$root.Started; Commands=$commands }
+        }
+        $rows[$key].Count++
+        if ($root.Started -lt $rows[$key].Started) { $rows[$key].Started=$root.Started }
+    }
+    return @($rows.Values | Sort-Object @{e={$_.Source -notlike 'Task:*'}}, @{e={$_.Started};Descending=$true})
+}
+
+function Format-FixAge {
+    param([timespan]$Age)
+    if ($Age.TotalSeconds -lt 60) { return '{0}s' -f [Math]::Max(0,[int][Math]::Floor($Age.TotalSeconds)) }
+    if ($Age.TotalHours -lt 1) { return '{0}m' -f $Age.Minutes }
+    return '{0}h {1}m' -f [int][Math]::Floor($Age.TotalHours),$Age.Minutes
+}
 
 function Get-FixAppName {
     param([string]$Path)
@@ -241,20 +332,72 @@ function Update-FixRows {
     if (-not $script:fixRows.Count) { $empty=[Windows.Controls.TextBlock]::new(); $empty.Text='No apps found.'; $empty.FontSize=11; [void]$apps.Children.Add($empty) }
 }
 
+function Start-FixScriptRead {
+    if ($script:fixScriptRead) { return }
+    if (-not $script:fixScriptShell) { $script:fixScriptShell=[powershell]::Create().AddScript($script:fixScriptQuery.ToString()) }
+    $script:fixScriptRead=$script:fixScriptShell.BeginInvoke()
+    $script:fixScriptTimer.Start()
+}
+
+function Receive-FixScriptRead {
+    if (-not $script:fixScriptRead.IsCompleted) { return }
+    $script:fixScriptTimer.Stop()
+    $read=$script:fixScriptRead; $script:fixScriptRead=$null
+    try { Update-FixScriptRows @($script:fixScriptShell.EndInvoke($read))[0] } catch { Update-FixScriptRows $null }
+}
+
+function New-FixScriptRow {
+    param($Row)
+    $title=if ($Row.Count -gt 1) { "$($Row.Label)  x$($Row.Count)" } else { $Row.Label }
+    $panel=[Windows.Controls.StackPanel]::new(); $panel.Margin='0,0,8,9'; $panel.Background=[Windows.Media.Brushes]::Transparent
+    [void]$panel.Children.Add((New-FixRow $title (Format-FixAge ([datetime]::Now-$Row.Started)) $false @()))
+    foreach ($text in @($(if ($Row.Now) { "$($Row.Source), now on $($Row.Now)" } else { $Row.Source }),$Row.Folder)) {
+        if (-not $text) { continue }
+        $line=[Windows.Controls.TextBlock]::new(); $line.Text=$text; $line.FontSize=10; $line.TextTrimming='CharacterEllipsis'; $line.Foreground=$window.Resources['MutedInk']
+        [void]$panel.Children.Add($line)
+    }
+    $full=[Windows.Controls.TextBlock]::new(); $full.Text=(@($Row.Folder)+@($Row.Commands) | Where-Object { $_ }) -join "`n`n"; $full.TextWrapping='Wrap'; $full.MaxWidth=480; $full.MaxHeight=400
+    $panel.ToolTip=$full
+    [Windows.Controls.ToolTipService]::SetShowDuration($panel,60000)
+    return $panel
+}
+
+function Update-FixScriptRows {
+    param($Data)
+    if (-not $script:fixWindow) { return }
+    $list=$script:fixWindow.FindName('ScriptRows')
+    # Hold still under the pointer, or a refresh would close the tooltip being read.
+    if ($list.IsMouseOver) { return }
+    $problem=''; $rows=@()
+    if ($Data) { $rows=@(Get-FixScriptRows $Data); if (-not $rows.Count) { $problem='No scripts are running.' } } else { $problem='Could not read running scripts.' }
+    $list.Children.Clear()
+    foreach ($row in $rows) { [void]$list.Children.Add((New-FixScriptRow $row)) }
+    if ($problem) { $empty=[Windows.Controls.TextBlock]::new(); $empty.Text=$problem; $empty.FontSize=11; [void]$list.Children.Add($empty) }
+}
+
 function Show-DeviceFix {
     if ($script:fixWindow) { $script:fixWindow.Activate() | Out-Null; return }
     $fixMarkup=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
- Title="LV-01 fix" Width="400" Height="540" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner" FontFamily="Segoe UI">
+ Title="LV-01 fix" Width="780" Height="540" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner" FontFamily="Segoe UI">
  <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="43" ResizeBorderThickness="0" CornerRadius="8" GlassFrameThickness="0" UseAeroCaptionButtons="False"/></shell:WindowChrome.WindowChrome>
  <Border BorderBrush="#898B80" BorderThickness="1" Padding="20,14">
   <DockPanel>
    <Grid DockPanel.Dock="Top" Margin="0,0,0,12"><TextBlock Text="Fix" FontSize="18" FontWeight="Light"/><Button x:Name="FixDone" Content="&#xD7;" Width="25" Height="24" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" FontSize="18" shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close fix window"/></Grid>
-   <TextBlock DockPanel.Dock="Top" Text="WINDOWS" FontFamily="Consolas" FontSize="9" Margin="0,0,0,3"/>
-   <StackPanel x:Name="ShellRows" DockPanel.Dock="Top" Margin="0,0,0,14"/>
-   <Grid DockPanel.Dock="Top" Margin="0,0,0,3"><TextBlock Text="YOUR APPS" FontFamily="Consolas" FontSize="9"/><TextBlock Text="CPU    RAM" FontFamily="Consolas" FontSize="9" HorizontalAlignment="Right" Margin="0,0,128,0"/></Grid>
    <TextBlock x:Name="FixNote" DockPanel.Dock="Bottom" FontSize="10" TextWrapping="Wrap" Margin="0,8,0,0" Text="Restart and End ask for a second click. Unsaved work in an ended app is lost."/>
-   <StackPanel x:Name="AppRows"/>
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="358"/><ColumnDefinition Width="28"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <DockPanel>
+     <TextBlock DockPanel.Dock="Top" Text="WINDOWS" FontFamily="Consolas" FontSize="9" Margin="0,0,0,3"/>
+     <StackPanel x:Name="ShellRows" DockPanel.Dock="Top" Margin="0,0,0,14"/>
+     <Grid DockPanel.Dock="Top" Margin="0,0,0,3"><TextBlock Text="YOUR APPS" FontFamily="Consolas" FontSize="9"/><TextBlock Text="CPU    RAM" FontFamily="Consolas" FontSize="9" HorizontalAlignment="Right" Margin="0,0,128,0"/></Grid>
+     <StackPanel x:Name="AppRows"/>
+    </DockPanel>
+    <DockPanel Grid.Column="2">
+     <TextBlock DockPanel.Dock="Top" Text="SCRIPTS RUNNING" FontFamily="Consolas" FontSize="9" Margin="0,0,0,3"/>
+     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ScriptRows"><TextBlock Text="Reading..." FontSize="11"/></StackPanel></ScrollViewer>
+    </DockPanel>
+   </Grid>
   </DockPanel>
  </Border>
 </Window>
@@ -270,6 +413,7 @@ function Show-DeviceFix {
     })
     $script:fixLastSample=$null
     Update-FixRows -Resample
+    & $script:fixReadScripts
     $script:fixTimer.Start()
     $script:fixWindow.Show()
 }
@@ -277,7 +421,10 @@ function Show-DeviceFix {
 function Initialize-DeviceFix {
     $script:fixTimer=[Windows.Threading.DispatcherTimer]::new()
     $script:fixTimer.Interval=[timespan]::FromSeconds(3)
-    $script:fixTimer.Add_Tick({ Update-FixRows -Resample })
+    $script:fixTimer.Add_Tick({ Update-FixRows -Resample; & $script:fixReadScripts })
+    $script:fixScriptTimer=[Windows.Threading.DispatcherTimer]::new()
+    $script:fixScriptTimer.Interval=[timespan]::FromMilliseconds(150)
+    $script:fixScriptTimer.Add_Tick({ Receive-FixScriptRead })
     $script:fixArmTimer=[Windows.Threading.DispatcherTimer]::new()
     $script:fixArmTimer.Interval=[timespan]::FromSeconds(3)
     $script:fixArmTimer.Add_Tick({ $script:fixArmTimer.Stop(); $script:fixArmed=''; Update-FixRows })
@@ -299,6 +446,15 @@ function Initialize-DeviceFix {
         $script:fixStop={ param($Process) $script:fixLog.Add('stop:'+$Process.Id); $script:fixFakes=@($script:fixFakes | Where-Object { $_.Id -ne $Process.Id }) }
         $script:fixStart={ param([string]$Path) $script:fixLog.Add('start:'+$Path) }
         $script:fixWait={ param([int]$Milliseconds) }
+        $began=[datetime]::Now.AddMinutes(-12)
+        $script:fixScriptFakes=[pscustomobject]@{ Tasks=@{ 7001='Nightly report'; 7004='Notes backup' }; Processes=@(
+            [pscustomobject]@{ Id=7001; Parent=1; Name='cmd.exe'; Command='cmd.exe /c ""C:\Jobs\report\run_report.bat""'; Started=$began; Session=$script:fixSession },
+            [pscustomobject]@{ Id=7002; Parent=7001; Name='python.exe'; Command='python -m report.build --all'; Started=$began.AddSeconds(1); Session=$script:fixSession },
+            [pscustomobject]@{ Id=7004; Parent=1; Name='powershell.exe'; Command='powershell.exe -NoProfile -File C:\Jobs\backup-notes.ps1'; Started=$began.AddMinutes(11); Session=$script:fixSession },
+            [pscustomobject]@{ Id=7005; Parent=1; Name='explorer.exe'; Command=''; Started=$began.AddHours(-3); Session=$script:fixSession },
+            [pscustomobject]@{ Id=7006; Parent=7005; Name='powershell.exe'; Command='powershell.exe'; Started=$began.AddHours(-2); Session=$script:fixSession }
+        ) }
+        $script:fixReadScripts={ Update-FixScriptRows $script:fixScriptFakes }
     }
     $window.FindName('FixButton').Add_Click({ $script:helpPinned=$false; Set-HelpVisible $false; Show-DeviceFix })
 }
@@ -315,6 +471,10 @@ function Test-DeviceFix {
         $names=@($script:fixRows | ForEach-Object { $_.Name })
         if (($names -join ',') -ne 'Notes,chrome') { throw "App rows wrong: $($names -join ',')" }
         if ($script:fixRows[1].Processes -ne 2 -or $script:fixRows[1].Memory -ne 1200MB) { throw 'Processes of one app were not grouped.' }
+        $listed=@($script:fixWindow.FindName('ScriptRows').Children | ForEach-Object { $_.Children[0].Children[0].Text+'|'+$_.Children[1].Text })
+        if (($listed -join ';') -ne 'backup-notes.ps1|Task: Notes backup;run_report.bat|Task: Nightly report, now on report.build;powershell, no script|You, or sign-in startup') { throw "Script rows wrong: $($listed -join ';')" }
+        Update-FixScriptRows $null
+        if ($script:fixWindow.FindName('ScriptRows').Children[0].Text -ne 'Could not read running scripts.') { throw 'A failed script read was not reported.' }
 
         $script:fixButtons['Shell|Search'].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         if ($script:fixLog -notcontains 'stop:1001' -or $statusTitle.Text -ne 'SEARCH RESTARTED') { throw 'Search restart failed or had no feedback.' }

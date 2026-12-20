@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 - 2026-12-20
+
+- The FIX window now lists running scripts: PowerShell, cmd, Python, Node and Windows Script Host.
+- Each row names the script, its folder, how long it has run, and what started it: the scheduled task by name, Claude, a terminal window, or another program. A script that runs other scripts is one row showing its current step.
+- Point at a row for the full command line. The list is view only and never ends a script.
+- Added 15 checks for script names, sources and grouping.
+
 ## 0.4.0 - 2026-10-06
 
 - Added a wrench key in the title bar that opens a FIX window.

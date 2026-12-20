@@ -1,4 +1,4 @@
-LV-01 / Windows x64 / v0.4.0
+LV-01 / Windows x64 / v0.5.0
 
 Double-click LV-01.exe. Keep the app open; wait for AWAKE before closing the lid.
 The triangle starts Stay Awake; the square turns it off and pauses automatic starts.
@@ -10,6 +10,7 @@ They work on battery too. Track/video skipping depends on the player; these are 
 VOL changes Windows main output volume. Drag, scroll or use arrow keys.
 It follows keyboard volume and output changes. MUTE means unmute in Windows; the fader preserves mute.
 The wrench opens FIX: restart a stuck Search, Start menu or taskbar, or end/restart an app.
+It also lists running scripts (PowerShell, cmd, Python, Node) and what started each one.
 Ending an app loses its unsaved work, so End and Restart ask for a second click.
 The three-line menu changes appearance. Hover controls or the circled i for help.
 

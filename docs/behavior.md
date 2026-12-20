@@ -71,5 +71,7 @@ FIX actions never change Stay Awake, automatic pausing or power settings. Their 
 | App not responding, or with no window | Click End or Restart, then Sure? | All its processes end immediately. |
 | App ended by Restart | Relaunch | The same program file starts with no arguments. If Windows refuses, the display says to reopen it from Start. |
 | App running as administrator | Click End or Restart | Shows NEEDS ADMIN. Nothing is ended. |
+| Script running | Window open | Listed with its source, folder and run time. Updated every three seconds, except while you point at the list. |
+| Script finishes | Next refresh | Its row disappears. There is no history. |
 
-Only programs outside the Windows folder in your own sign-in session are listed, grouped by program file. LV-01 never lists or ends itself. Ending an app loses its unsaved work.
+YOUR APPS lists only programs outside the Windows folder in your own sign-in session, grouped by program file. SCRIPTS RUNNING covers PowerShell, cmd, Python, Node and Windows Script Host in the same session, and never ends them. LV-01 never lists or ends itself. Ending an app loses its unsaved work.
